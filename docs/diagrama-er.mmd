@@ -1,8 +1,16 @@
 erDiagram
     roles ||--o{ usuarios : "tiene"
+    usuarios ||--o{ mascotas : "es dueño de"
     usuarios ||--o{ citas : "solicita"
+    mascotas ||--o{ citas : "se atiende en"
+    categorias ||--o{ servicios : "agrupa"
     citas ||--|{ cita_items : "incluye"
     servicios ||--o{ cita_items : "se pide en"
+    mascotas ||--o{ atenciones : "tiene historial"
+    citas |o--o| atenciones : "queda registrada en"
+    usuarios ||--o{ atenciones : "registra"
+    mascotas ||--o{ vacunas : "recibe"
+    atenciones |o--o{ vacunas : "aplica"
 
     roles {
         int id PK
@@ -23,10 +31,15 @@ erDiagram
         boolean activo
         timestamp creado_en
     }
+    categorias {
+        int id PK
+        varchar nombre UK
+        varchar descripcion
+    }
     servicios {
         int id PK
         varchar codigo UK
-        varchar categoria
+        int categoria_id FK
         varchar nombre
         varchar especie
         varchar duracion
@@ -38,16 +51,30 @@ erDiagram
         varchar descripcion
         varchar imagen
     }
+    mascotas {
+        int id PK
+        int usuario_id FK "dueño"
+        varchar nombre
+        varchar especie
+        varchar raza
+        varchar sexo
+        date fecha_nacimiento
+        numeric peso "kg"
+        varchar observaciones
+        timestamp creado_en
+    }
     citas {
         int id PK
         int usuario_id FK
-        varchar estado "Pendiente, Confirmada, Reprogramada, Cancelada"
+        int mascota_id FK
+        varchar estado "Pendiente, Confirmada, Reprogramada, Cancelada, Atendida"
         varchar nombre
         varchar apellidos
         varchar correo
         varchar telefono
-        varchar mascota
+        varchar mascota "nombre al pedir la cita"
         varchar especie
+        varchar motivo
         date fecha
         varchar hora
         varchar comentario
@@ -63,4 +90,26 @@ erDiagram
         varchar nombre
         int precio_unitario
         int cantidad
+    }
+    atenciones {
+        int id PK
+        int mascota_id FK
+        int cita_id FK,UK "opcional"
+        int registrado_por FK "usuario del personal"
+        date fecha
+        varchar motivo
+        varchar diagnostico
+        varchar tratamiento
+        varchar medicamentos
+        numeric peso
+        date proximo_control
+        timestamp creado_en
+    }
+    vacunas {
+        int id PK
+        int mascota_id FK
+        int atencion_id FK "opcional"
+        varchar nombre
+        date fecha_aplicacion
+        date fecha_vencimiento
     }

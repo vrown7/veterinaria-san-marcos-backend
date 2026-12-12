@@ -1,4 +1,5 @@
-// Crea las tablas (carpeta sql), carga los servicios iniciales y el administrador inicial.
+// Crea o actualiza las tablas (carpeta sql), carga el catálogo inicial y el administrador inicial.
+// Se puede volver a ejecutar: no duplica datos y actualiza una base creada en la EP3.
 // El correo y la clave del administrador salen del archivo .env, no del código.
 require('dotenv').config();
 const fs = require('fs');
@@ -9,12 +10,12 @@ const { RONDAS_HASH } = require('../src/services/auth.service');
 
 async function iniciar() {
   // Se ejecutan en orden los archivos de la carpeta sql.
-  const archivos = ['01_tablas.sql', '02_catalogo_citas.sql', '03_servicios_iniciales.sql'];
+  const archivos = ['01_tablas.sql', '02_catalogo_citas.sql', '03_servicios_iniciales.sql', '04_fichas_clinicas.sql'];
   for (const archivo of archivos) {
     const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', archivo), 'utf8');
     await pool.query(sql);
   }
-  console.log('Tablas roles, usuarios, servicios, citas y cita_items listas.');
+  console.log('Tablas roles, usuarios, categorias, servicios, mascotas, citas, cita_items, atenciones y vacunas listas.');
 
   const { ADMIN_CORREO, ADMIN_CLAVE } = process.env;
   if (!ADMIN_CORREO || !ADMIN_CLAVE) {
