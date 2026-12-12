@@ -3,10 +3,10 @@
 API REST del proyecto semestral de DSY1104 Desarrollo Fullstack II (caso Forma A, Veterinaria San Marcos).
 
 - **Sección:** 003D
-- **Integrantes:** Nicolás Ortega, Martín Vásquez, Justin Galleguillos
+- **Integrantes (Equipo N°7):** Nicolás Ortega Trujillo, Martín Vásquez Hurtado, Justin Galleguillos Cerda
 - **Frontend (React):** https://github.com/vrown7/veterinaria-san-marcos-v2.0
-- **Diagramas en Drive:** https://drive.google.com/drive/folders/1f7Mo_L7dXTzDSuxGKJQnbMqt2qrMnbI8?usp=sharing
-- **Alcance:** usuarios con inicio de sesión JWT y roles, catálogo de servicios veterinarios y citas (flujo principal), con la regla de no confirmar una cita en un horario ya ocupado.
+- **Documentación del proyecto (Drive):** https://drive.google.com/drive/folders/1f7Mo_L7dXTzDSuxGKJQnbMqt2qrMnbI8?usp=sharing
+- **Alcance:** usuarios con inicio de sesión JWT y roles, categorías y catálogo de servicios, mascotas, citas (flujo principal), ficha clínica con atenciones y vacunas, avisos de vacunas, reportes e ítems críticos. Regla de negocio: no se confirma una cita en un horario ya ocupado.
 
 ## Estado del trabajo
 
@@ -28,6 +28,12 @@ Estados: **Diseñado** (definido, sin código), **Implementado** (código listo,
 | Citas: eliminar | Listo | `DELETE /api/v1/citas/{id}` solo Administrador; devuelve los cupos. Probado contra RDS con el frontend en EC2. |
 | Conexión del frontend con la API | Listo | Login, registro, sesión y administración de usuarios del frontend usan esta API. Probado con frontend y backend desplegados en EC2. |
 | Conexión del catálogo y las citas con el frontend | Listo | Catálogo público, panel de servicios, confirmar solicitud, Mis citas y panel de solicitudes usan esta API. Probado con frontend y backend en EC2 y la base en RDS. |
+| Categorías (CRUD) | Implementado | `GET` público; crear, editar y eliminar solo Administrador. Nombre repetido o categoría con servicios da 409. Los servicios guardan `categoria_id`. |
+| Mascotas (CRUD) | Implementado | El dueño gestiona solo sus mascotas (otra da 403); el personal ve todas. No se elimina una mascota con historial (409). |
+| Ficha clínica | Implementado | `POST /mascotas/{id}/atenciones` (personal) guarda diagnóstico, tratamiento, medicamentos, peso, próximo control y vacunas en una transacción, y deja la cita "Atendida". La misma cita dos veces da 409. |
+| Avisos de vacunas | Implementado | `GET /vacunas/avisos?dias=30`: vacunas que vencen pronto (el dueño ve las de sus mascotas). |
+| Agenda y disponibilidad | Implementado | `GET /citas?fecha=&estado=&usuarioId=` y `GET /citas/disponibilidad?fecha=` (horarios ya confirmados). |
+| Reportes e ítems críticos | Implementado | `GET /reportes/atenciones?desde=&hasta=` y `GET /reportes/criticos` (solo personal). |
 
 ## Decisiones técnicas
 
@@ -41,13 +47,19 @@ Fuentes: [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org
 
 ## Base de datos
 
-PostgreSQL en Amazon RDS, con cinco tablas (scripts en la carpeta `sql`):
+PostgreSQL en Amazon RDS, con nueve tablas (scripts en la carpeta `sql`):
 
 - `roles`: Administrador, Recepcionista y Dueño de mascota.
 - `usuarios`: cada usuario tiene un rol (`rol_id`). El correo no se repite y la contraseña se guarda solo como hash (`clave_hash`). Al "eliminar" un usuario se deja `activo = false`, para no perder sus citas.
-- `servicios`: el catálogo de la clínica. `stock` son los cupos disponibles y `codigo` no se repite.
-- `citas`: la solicitud de un dueño (`usuario_id`) para su mascota, con fecha, hora, estado y total. La mascota se guarda como datos de la cita.
+- `categorias`: las 6 categorías del catálogo; el nombre no se repite.
+- `servicios`: los 31 servicios de la clínica, cada uno con su `categoria_id`. `stock` son los cupos disponibles y `codigo` no se repite.
+- `mascotas`: las mascotas de cada dueño (`usuario_id`), con especie, raza, sexo, fecha de nacimiento y peso.
+- `citas`: la solicitud de un dueño (`usuario_id`) para una de sus mascotas (`mascota_id`), con motivo, fecha, hora, estado (Pendiente, Confirmada, Atendida, Cancelada o Propuesta) y total.
 - `cita_items`: los servicios de cada cita, con el precio copiado al momento de pedir (si el catálogo cambia, la cita no cambia).
+- `atenciones`: la ficha clínica de cada atención (una por cita), con diagnóstico, tratamiento, medicamentos, peso y próximo control.
+- `vacunas`: las vacunas aplicadas a cada mascota, con fecha de aplicación y de vencimiento.
+
+`npm run db:init` se puede ejecutar de nuevo sobre la base de la EP3: crea lo que falta, pasa las categorías de los servicios a la tabla `categorias` y no borra usuarios ni citas.
 
 La regla de negocio también está en la base: un índice único impide dos citas **confirmadas** en la misma fecha y hora.
 
@@ -81,9 +93,11 @@ Fuente editable: [`docs/diagrama-arquitectura.mmd`](docs/diagrama-arquitectura.m
 
 ## API
 
-Documentación en Swagger: `http://IP_PUBLICA_EC2:3000/api/docs`
+Documentación en Swagger: `http://IP_PUBLICA_EC2:3000/api/docs` (en local: `http://localhost:3000/api/docs`).
 
-El backend corre en una instancia EC2 de AWS Academy. La dirección responde solo mientras el laboratorio está iniciado, y la IP pública cambia cada vez que se enciende la instancia: el equipo indica la IP vigente al presentar.
+**Cómo obtener `IP_PUBLICA_EC2`:** iniciar el laboratorio de AWS Academy, entrar a EC2 → Instancias → `lab-backend`
+y copiar la "Dirección IPv4 pública". AWS Academy cambia esa IP cada vez que se inicia el laboratorio, por eso no se
+deja fija; la dirección responde solo mientras el laboratorio está iniciado.
 
 | Método y ruta | Quién puede | Pantalla del frontend |
 |---|---|---|
@@ -95,25 +109,41 @@ El backend corre en una instancia EC2 de AWS Academy. La dirección responde sol
 | `GET /api/v1/usuarios/{id}` | Administrador o el dueño de la cuenta | Admin: ver usuario |
 | `PUT /api/v1/usuarios/{id}` | Administrador o el dueño de la cuenta | Admin: editar usuario |
 | `DELETE /api/v1/usuarios/{id}` | Administrador | Admin: usuarios |
+| `GET /api/v1/categorias` | Cualquiera | Categorías, Catálogo, Admin: categorías |
+| `POST /api/v1/categorias` | Administrador | Admin: categorías |
+| `PUT /api/v1/categorias/{id}` | Administrador | Admin: categorías |
+| `DELETE /api/v1/categorias/{id}` | Administrador | Admin: categorías |
 | `GET /api/v1/servicios` | Cualquiera | Inicio, Catálogo, Ofertas, Admin: servicios |
 | `GET /api/v1/servicios/{id}` | Cualquiera | Detalle de servicio |
 | `POST /api/v1/servicios` | Administrador | Admin: nuevo servicio |
 | `PUT /api/v1/servicios/{id}` | Administrador | Admin: editar servicio |
 | `DELETE /api/v1/servicios/{id}` | Administrador | Admin: servicios |
-| `GET /api/v1/citas` | Usuario con sesión (el dueño ve solo las suyas) | Mis citas, Admin: solicitudes |
+| `GET /api/v1/mascotas` | Usuario con sesión (el dueño ve solo las suyas) | Mis mascotas, Admin: pacientes |
+| `POST /api/v1/mascotas` | Usuario con sesión | Mis mascotas, Admin: pacientes |
+| `GET /api/v1/mascotas/{id}` | Personal o el dueño | Ficha de la mascota |
+| `PUT /api/v1/mascotas/{id}` | Personal o el dueño | Ficha de la mascota |
+| `DELETE /api/v1/mascotas/{id}` | Personal o el dueño | Mis mascotas |
+| `GET /api/v1/mascotas/{id}/historial` | Personal o el dueño | Ficha clínica |
+| `POST /api/v1/mascotas/{id}/atenciones` | Administrador o Recepcionista | Admin: registrar atención |
+| `GET /api/v1/vacunas/avisos` | Usuario con sesión | Mis mascotas, Admin: inicio |
+| `GET /api/v1/citas` | Usuario con sesión (el dueño ve solo las suyas) | Mis citas, Admin: agenda, historial del usuario |
+| `GET /api/v1/citas/disponibilidad` | Usuario con sesión | Confirmar solicitud (horarios ocupados) |
 | `POST /api/v1/citas` | Usuario con sesión | Confirmar solicitud |
 | `GET /api/v1/citas/{id}` | Personal o el dueño de la cita | Admin: ficha de la solicitud |
 | `PATCH /api/v1/citas/{id}/estado` | Personal (confirmar o cancelar) o el dueño (cancelar) | Admin: ficha, Mis citas |
 | `PATCH /api/v1/citas/{id}/propuesta` | Administrador o Recepcionista | Admin: ficha (proponer horario) |
 | `POST /api/v1/citas/{id}/aceptar-propuesta` | El dueño de la cita | Mis citas |
 | `DELETE /api/v1/citas/{id}` | Administrador | Admin: ficha |
+| `GET /api/v1/reportes/atenciones` | Administrador o Recepcionista | Admin: reportes |
+| `GET /api/v1/reportes/criticos` | Administrador o Recepcionista | Admin: ítems críticos |
 
 ### Regla de negocio (409)
 
 No se confirma una cita en un horario que ya tiene otra cita confirmada. Está en `src/services/citas.service.js`
 (`cambiarEstado`, `proponerHorario` y `aceptarPropuesta`) y se respalda con el índice único `citas_horario_confirmado`.
-Otras respuestas 409: sin cupos suficientes al pedir una cita, código de servicio repetido, correo repetido y
-eliminar un servicio que ya está en citas.
+Otras respuestas 409: sin cupos suficientes al pedir una cita, código de servicio repetido, correo repetido,
+eliminar un servicio que ya está en citas, categoría repetida o con servicios, mascota con historial, registrar dos
+veces la atención de una cita y cambiar una cita ya atendida.
 
 ## Seguridad
 
@@ -125,6 +155,22 @@ eliminar un servicio que ya está en citas.
 - Las respuestas nunca incluyen la contraseña ni su hash.
 - CORS: solo los orígenes del frontend indicados en `CORS_ORIGEN` pueden llamar a la API desde el navegador. CORS no reemplaza la autorización: el token y el rol se revisan igual.
 - En el frontend el token se guarda en `sessionStorage` (ver el README del frontend).
+- La conexión a RDS usa SSL **verificando el certificado** del servidor con el paquete de certificados de AWS (ver abajo).
+
+### Conexión segura a RDS
+
+`src/config/db.js` conecta con `ssl: { ca, rejectUnauthorized: true }`: el backend solo acepta el servidor si su
+certificado lo firmó la autoridad de AWS. El paquete de certificados se descarga una vez en EC2:
+
+```bash
+mkdir -p certs
+curl -o certs/global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+```
+
+La ruta se indica en `.env` con `DB_SSL_CA=certs/global-bundle.pem`. La carpeta `certs` no se sube al repositorio.
+Con una base local sin SSL se usa `DB_SSL=false`.
+
+Fuente: [Uso de SSL/TLS para cifrar una conexión a una instancia de base de datos (AWS)](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html).
 
 ### Diagrama de secuencia: inicio de sesión y solicitud protegida
 
@@ -139,11 +185,25 @@ Requisitos: Node.js 18 o superior y una base de datos PostgreSQL. En EC2 usamos 
 ```bash
 npm install
 cp .env.example .env      # completar los valores (el .env no se sube)
-npm run db:init           # crea las tablas, los servicios iniciales y el administrador inicial
+npm run db:init           # crea o actualiza las tablas, las categorías y servicios iniciales y el administrador
 npm start                 # API en el puerto 3000
 ```
 
 Después se abre `http://localhost:3000/api/docs` para probar las rutas.
+
+En EC2 antes de `npm start` se descarga el certificado de RDS (sección "Conexión segura a RDS").
+
+Actualizar EC2 desde la EP3:
+
+```bash
+cd veterinaria-san-marcos-backend
+git pull
+npm install
+mkdir -p certs && curl -o certs/global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+echo "DB_SSL_CA=certs/global-bundle.pem" >> .env
+npm run db:init
+npm start
+```
 
 En EC2, `CORS_ORIGEN` debe incluir la dirección pública del frontend, por ejemplo
 `CORS_ORIGEN=http://localhost:5173,http://IP_PUBLICA_EC2:5173`. Si cambia la IP, se actualiza y se reinicia el backend.
@@ -192,7 +252,13 @@ Probado el 22 de noviembre con frontend y backend en EC2 y la base en RDS (catá
 - El Administrador crea y edita un servicio; eliminar un servicio que está en citas muestra el 409.
 - Swagger muestra Autenticación, Usuarios, Catálogo y Citas.
 
+Probado en local para el examen (PostgreSQL y navegador):
+
+- Migración de una base con el esquema de la EP3: quedan 6 categorías y 31 servicios, y las citas se conservan. Ejecutar `npm run db:init` otra vez no cambia nada.
+- 50 comprobaciones de la API con cada rol: categorías (201, 400, 403, 404, 409), mascotas (dueño ajeno 403), cita con mascota de otro dueño (403) y sin motivo (400), disponibilidad, registrar atención con vacuna (201, la cita queda Atendida) y repetirla (409), historial, avisos, reportes (401 sin token, 403 como dueño, 400 con fechas al revés) e ítems críticos.
+- Flujo completo desde el navegador en 25 pasos con los tres roles, sin errores en la consola.
+
 ## Mejoras futuras
 
 - Límite de intentos de inicio de sesión.
-- CRUD de categorías, reportes e historial en el backend (fuera del alcance de la EV3).
+- Subir fotos de las mascotas y enviar los avisos de vacunas por correo.
