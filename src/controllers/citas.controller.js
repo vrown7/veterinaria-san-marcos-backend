@@ -7,8 +7,17 @@ function leerId(req) {
   return id;
 }
 
+// GET /citas?usuarioId=5&fecha=2026-12-20&estado=Pendiente (los filtros son opcionales).
 async function listar(req, res) {
-  res.status(200).json(await citasService.listar(req.usuario));
+  const { usuarioId, fecha, estado } = req.query;
+  const id = usuarioId === undefined ? undefined : Number(usuarioId);
+  if (id !== undefined && !(Number.isInteger(id) && id > 0)) throw new ErrorApi(400, 'usuarioId debe ser un número entero positivo');
+  res.status(200).json(await citasService.listar(req.usuario, { usuarioId: id, fecha, estado }));
+}
+
+// GET /citas/disponibilidad?fecha=2026-12-20
+async function disponibilidad(req, res) {
+  res.status(200).json(await citasService.disponibilidad(req.query.fecha));
 }
 
 async function obtener(req, res) {
@@ -38,4 +47,4 @@ async function eliminar(req, res) {
   res.status(204).send();
 }
 
-module.exports = { listar, obtener, crear, cambiarEstado, proponerHorario, aceptarPropuesta, eliminar };
+module.exports = { listar, disponibilidad, obtener, crear, cambiarEstado, proponerHorario, aceptarPropuesta, eliminar };

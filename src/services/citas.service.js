@@ -2,8 +2,9 @@
 // con la regla de negocio del caso y los permisos de cada rol.
 const pool = require('../config/db');
 const citasRepository = require('../repositories/citas.repository');
+const mascotasRepository = require('../repositories/mascotas.repository');
 const ErrorApi = require('../utils/ErrorApi');
-const { validarCita, validarHorario } = require('../utils/validaciones');
+const { validarCita, validarHorario, fechaValida, HORARIOS } = require('../utils/validaciones');
 
 // Recargo de la consulta de urgencia fuera de horario (igual que en el frontend).
 const RECARGO_URGENCIA = 10000;
@@ -33,9 +34,22 @@ function asegurarHorarioLibre(ocupado) {
   if (ocupado) throw new ErrorApi(409, 'Ese horario ya tiene una cita confirmada. Propón otro horario.');
 }
 
-// El dueño ve solo sus citas; el personal ve todas.
-function listar(usuario) {
-  return citasRepository.listar(esPersonal(usuario) ? undefined : usuario.id);
+const ESTADOS = ['Pendiente', 'Confirmada', 'Reprogramada', 'Cancelada', 'Atendida'];
+
+// El dueño ve solo sus citas. El personal ve todas y puede filtrar por usuario
+// (historial de un usuario), por fecha (agenda del día) y por estado.
+function listar(usuario, filtros = {}) {
+  if (filtros.fecha !== undefined && !fechaValida(filtros.fecha)) throw new ErrorApi(400, 'La fecha debe tener formato AAAA-MM-DD');
+  if (filtros.estado !== undefined && !ESTADOS.includes(filtros.estado)) throw new ErrorApi(400, 'Estado no válido');
+  if (!esPersonal(usuario)) return citasRepository.listar({ ...filtros, usuarioId: usuario.id });
+  return citasRepository.listar(filtros);
+}
+
+// Disponibilidad de un día: cada horario de atención y si ya tiene una cita confirmada.
+async function disponibilidad(fecha) {
+  if (!fechaValida(fecha)) throw new ErrorApi(400, 'La fecha debe tener formato AAAA-MM-DD');
+  const ocupadas = await citasRepository.horasOcupadas(fecha);
+  return HORARIOS.map((hora) => ({ hora, disponible: !ocupadas.includes(hora) }));
 }
 
 async function obtener(id, usuario) {
@@ -53,6 +67,11 @@ async function obtener(id, usuario) {
 async function crear(datos, usuario) {
   const errores = validarCita(datos);
   if (Object.keys(errores).length > 0) throw new ErrorApi(400, 'Datos inválidos', errores);
+
+  // La cita es para una mascota del propio dueño.
+  const mascota = await mascotasRepository.buscarPorId(Number(datos.mascotaId));
+  if (!mascota) throw new ErrorApi(400, 'Datos inválidos', { mascotaId: 'La mascota no existe.' });
+  if (mascota.usuarioId !== usuario.id) throw new ErrorApi(403, 'Solo puedes pedir citas para tus mascotas');
 
   const id = await enTransaccion(async (cliente) => {
     const pedidos = datos.items.map((i) => ({
@@ -91,8 +110,10 @@ async function crear(datos, usuario) {
         apellidos: String(datos.apellidos).trim(),
         correo: String(datos.correo).trim().toLowerCase(),
         telefono: String(datos.telefono).trim(),
-        mascota: String(datos.mascota).trim(),
-        especie: datos.especie,
+        mascotaId: mascota.id,
+        mascota: mascota.nombre,
+        especie: mascota.especie,
+        motivo: String(datos.motivo).trim(),
         fecha: datos.fecha,
         hora: datos.hora,
         comentario: String(datos.comentario || '').trim(),
@@ -119,6 +140,7 @@ async function cambiarEstado(id, estado, usuario) {
     throw new ErrorApi(403, 'Solo la recepción puede confirmar citas');
   }
   if (cita.estado === 'Cancelada') throw new ErrorApi(409, 'La cita ya está cancelada');
+  if (cita.estado === 'Atendida') throw new ErrorApi(409, 'La cita ya fue atendida');
   if (cita.estado === estado) throw new ErrorApi(409, `La cita ya está ${estado.toLowerCase()}`);
 
   await enTransaccion(async (cliente) => {
@@ -139,6 +161,7 @@ async function proponerHorario(id, fecha, hora, usuario) {
   const errores = validarHorario(fecha, hora);
   if (Object.keys(errores).length > 0) throw new ErrorApi(400, 'Datos inválidos', errores);
   if (cita.estado === 'Cancelada') throw new ErrorApi(409, 'La cita ya está cancelada');
+  if (cita.estado === 'Atendida') throw new ErrorApi(409, 'La cita ya fue atendida');
   asegurarHorarioLibre(await citasRepository.horarioOcupado(fecha, hora, cita.id));
   await citasRepository.proponerHorario(cita.id, fecha, hora);
   return citasRepository.buscarPorId(id);
@@ -159,10 +182,12 @@ async function aceptarPropuesta(id, usuario) {
 
 async function eliminar(id, usuario) {
   const cita = await obtener(id, usuario);
+  // Una cita atendida tiene su registro clínico: no se borra.
+  if (cita.estado === 'Atendida') throw new ErrorApi(409, 'No se puede eliminar una cita atendida');
   await enTransaccion(async (cliente) => {
     if (cita.estado !== 'Cancelada') await devolverCupos(cliente, cita);
     await citasRepository.eliminar(cita.id, cliente);
   });
 }
 
-module.exports = { listar, obtener, crear, cambiarEstado, proponerHorario, aceptarPropuesta, eliminar };
+module.exports = { listar, disponibilidad, obtener, crear, cambiarEstado, proponerHorario, aceptarPropuesta, eliminar };

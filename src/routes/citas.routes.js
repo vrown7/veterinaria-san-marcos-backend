@@ -7,6 +7,7 @@ const { autenticar, permitirRoles } = require('../middlewares/auth.middleware');
 router.use(autenticar);
 
 router.get('/', citasController.listar);
+router.get('/disponibilidad', citasController.disponibilidad);
 router.post('/', citasController.crear);
 router.get('/:id', citasController.obtener);
 router.patch('/:id/estado', citasController.cambiarEstado);

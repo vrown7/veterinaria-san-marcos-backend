@@ -1,7 +1,7 @@
 // Acceso a datos de las citas y sus servicios (tablas citas y cita_items).
 const pool = require('../config/db');
 
-const COLUMNAS = `c.id, c.usuario_id AS "usuarioId", c.estado, c.nombre, c.apellidos, c.correo, c.telefono,
+const COLUMNAS = `c.id, c.usuario_id AS "usuarioId", c.mascota_id AS "mascotaId", c.motivo, c.estado, c.nombre, c.apellidos, c.correo, c.telefono,
   c.mascota, c.especie, TO_CHAR(c.fecha, 'YYYY-MM-DD') AS fecha, c.hora, c.comentario, c.total,
   TO_CHAR(c.propuesta_fecha, 'YYYY-MM-DD') AS "propuestaFecha", c.propuesta_hora AS "propuestaHora",
   c.creado_en AS "fechaCreacion"`;
@@ -25,12 +25,28 @@ async function conItems(citas, cliente = pool) {
   }));
 }
 
-// Todas las citas, o solo las de un usuario si se indica usuarioId.
-async function listar(usuarioId) {
-  const { rows } = usuarioId
-    ? await pool.query(`SELECT ${COLUMNAS} FROM citas c WHERE c.usuario_id = $1 ORDER BY c.id DESC`, [usuarioId])
-    : await pool.query(`SELECT ${COLUMNAS} FROM citas c ORDER BY c.id DESC`);
+// Lista con filtros opcionales: usuarioId (historial de un usuario), fecha (agenda del día)
+// y estado. Los filtros que no vienen no se aplican.
+async function listar(filtros = {}) {
+  const { usuarioId = null, fecha = null, estado = null } = filtros;
+  const { rows } = await pool.query(
+    `SELECT ${COLUMNAS} FROM citas c
+     WHERE ($1::int IS NULL OR c.usuario_id = $1)
+       AND ($2::date IS NULL OR c.fecha = $2)
+       AND ($3::text IS NULL OR c.estado = $3)
+     ORDER BY ${fecha ? 'c.hora' : 'c.id DESC'}`,
+    [usuarioId, fecha, estado],
+  );
   return conItems(rows);
+}
+
+// Horas que ya tienen una cita confirmada ese día (para mostrar la disponibilidad).
+async function horasOcupadas(fecha) {
+  const { rows } = await pool.query(
+    "SELECT hora FROM citas WHERE fecha = $1 AND estado = 'Confirmada' ORDER BY hora",
+    [fecha],
+  );
+  return rows.map((r) => r.hora);
 }
 
 async function buscarPorId(id, cliente = pool) {
@@ -50,11 +66,12 @@ async function horarioOcupado(fecha, hora, idExcluido, cliente = pool) {
 // Crea la cita y sus ítems dentro de una transacción (cliente con BEGIN ya abierto).
 async function crear(cliente, cita, items) {
   const { rows } = await cliente.query(
-    `INSERT INTO citas (usuario_id, nombre, apellidos, correo, telefono, mascota, especie, fecha, hora, comentario, total)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    `INSERT INTO citas (usuario_id, mascota_id, nombre, apellidos, correo, telefono, mascota, especie, motivo,
+       fecha, hora, comentario, total)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
      RETURNING id`,
-    [cita.usuarioId, cita.nombre, cita.apellidos, cita.correo, cita.telefono, cita.mascota, cita.especie,
-      cita.fecha, cita.hora, cita.comentario, cita.total],
+    [cita.usuarioId, cita.mascotaId, cita.nombre, cita.apellidos, cita.correo, cita.telefono, cita.mascota,
+      cita.especie, cita.motivo, cita.fecha, cita.hora, cita.comentario, cita.total],
   );
   const citaId = rows[0].id;
   for (const item of items) {
@@ -108,6 +125,6 @@ async function sumarCupos(cliente, servicioId, cantidad) {
 }
 
 module.exports = {
-  listar, buscarPorId, horarioOcupado, crear, cambiarEstado, proponerHorario, aceptarPropuesta, eliminar,
+  listar, horasOcupadas, buscarPorId, horarioOcupado, crear, cambiarEstado, proponerHorario, aceptarPropuesta, eliminar,
   serviciosParaCita, sumarCupos,
 };
