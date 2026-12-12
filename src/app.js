@@ -6,6 +6,10 @@ const authRoutes = require('./routes/auth.routes');
 const usuariosRoutes = require('./routes/usuarios.routes');
 const serviciosRoutes = require('./routes/servicios.routes');
 const citasRoutes = require('./routes/citas.routes');
+const categoriasRoutes = require('./routes/categorias.routes');
+const mascotasRoutes = require('./routes/mascotas.routes');
+const vacunasRoutes = require('./routes/vacunas.routes');
+const reportesRoutes = require('./routes/reportes.routes');
 
 const app = express();
 
@@ -20,6 +24,10 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/usuarios', usuariosRoutes);
 app.use('/api/v1/servicios', serviciosRoutes);
 app.use('/api/v1/citas', citasRoutes);
+app.use('/api/v1/categorias', categoriasRoutes);
+app.use('/api/v1/mascotas', mascotasRoutes);
+app.use('/api/v1/vacunas', vacunasRoutes);
+app.use('/api/v1/reportes', reportesRoutes);
 
 app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 

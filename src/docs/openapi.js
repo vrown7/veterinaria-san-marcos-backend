@@ -45,16 +45,29 @@ const citaOk = (descripcion) => ({
   content: { 'application/json': { schema: { $ref: '#/components/schemas/Cita' } } },
 });
 const conToken = [{ bearerAuth: [] }];
+const sinToken = error('Token ausente, inválido o vencido', null, 'Token inválido o vencido');
+const sinPermiso = error('Rol insuficiente', null, 'No tienes permiso para esta acción');
+const jsonDe = (ref) => ({ 'application/json': { schema: { $ref: `#/components/schemas/${ref}` } } });
+const ok = (descripcion, ref) => ({ description: descripcion, content: jsonDe(ref) });
+const lista = (descripcion, ref) => ({
+  description: descripcion,
+  content: { 'application/json': { schema: { type: 'array', items: { $ref: `#/components/schemas/${ref}` } } } },
+});
+const cuerpo = (ref) => ({ required: true, content: jsonDe(ref) });
+const consulta = (name, descripcion, schema = { type: 'integer', minimum: 1 }) => ({ name, in: 'query', required: false, description: descripcion, schema });
 
 module.exports = {
   openapi: '3.0.3',
   info: {
     title: 'API Veterinaria San Marcos',
     version: '1.0.0',
-    description: 'Backend del proyecto semestral DSY1104. Usuarios, autenticación con JWT y roles, catálogo de servicios y citas.',
+    description: 'Backend del proyecto semestral DSY1104 (Forma A). Usuarios, autenticación con JWT y roles, categorías y catálogo de servicios, mascotas, citas, fichas clínicas con vacunas, reportes e ítems críticos.',
   },
   servers: [{ url: '/api/v1' }],
-  tags: [{ name: 'Autenticación' }, { name: 'Usuarios' }, { name: 'Catálogo' }, { name: 'Citas' }],
+  tags: [
+    { name: 'Autenticación' }, { name: 'Usuarios' }, { name: 'Categorías' }, { name: 'Catálogo' }, { name: 'Mascotas' },
+    { name: 'Citas' }, { name: 'Fichas clínicas' }, { name: 'Reportes' },
+  ],
   components: {
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
@@ -161,7 +174,8 @@ module.exports = {
         properties: {
           id: { type: 'integer' },
           codigo: { type: 'string', example: 'SV001' },
-          categoria: { type: 'string' },
+          categoriaId: { type: 'integer' },
+          categoria: { type: 'string', description: 'Nombre de la categoría.' },
           nombre: { type: 'string' },
           especie: { type: 'string' },
           duracion: { type: 'string' },
@@ -176,6 +190,7 @@ module.exports = {
         example: {
           id: 1,
           codigo: 'SV001',
+          categoriaId: 1,
           categoria: 'Consultas',
           nombre: 'Consulta general',
           especie: 'Perro / Gato',
@@ -191,10 +206,10 @@ module.exports = {
       },
       ServicioEntrada: {
         type: 'object',
-        description: 'Al crear son obligatorios codigo, categoria, nombre, especie, duracion, precio y stock. Al modificar se envían solo los campos que cambian.',
+        description: 'Al crear son obligatorios codigo, categoriaId, nombre, especie, duracion, precio y stock. Al modificar se envían solo los campos que cambian.',
         properties: {
           codigo: { type: 'string', description: '2 letras y 3 números.' },
-          categoria: { type: 'string' },
+          categoriaId: { type: 'integer', description: 'Id de una categoría existente.' },
           nombre: { type: 'string', maxLength: 100 },
           especie: { type: 'string' },
           duracion: { type: 'string' },
@@ -208,7 +223,7 @@ module.exports = {
         },
         example: {
           codigo: 'PE001',
-          categoria: 'Peluquería',
+          categoriaId: 6,
           nombre: 'Baño y corte',
           especie: 'Perro',
           duracion: '60 min',
@@ -223,12 +238,14 @@ module.exports = {
           id: { type: 'integer' },
           numero: { type: 'string', example: 'SOL-00001' },
           usuarioId: { type: 'integer', description: 'Dueño que pidió la cita.' },
-          estado: { type: 'string', enum: ['Pendiente', 'Confirmada', 'Reprogramada', 'Cancelada'] },
+          mascotaId: { type: 'integer' },
+          motivo: { type: 'string' },
+          estado: { type: 'string', enum: ['Pendiente', 'Confirmada', 'Reprogramada', 'Cancelada', 'Atendida'] },
           nombre: { type: 'string' },
           apellidos: { type: 'string' },
           correo: { type: 'string' },
           telefono: { type: 'string' },
-          mascota: { type: 'string' },
+          mascota: { type: 'string', description: 'Nombre de la mascota al pedir la cita.' },
           especie: { type: 'string' },
           fecha: { type: 'string', format: 'date' },
           hora: { type: 'string', example: '10:00' },
@@ -256,15 +273,15 @@ module.exports = {
       },
       NuevaCita: {
         type: 'object',
-        description: 'El precio y el total los calcula el servidor con el catálogo.',
-        required: ['nombre', 'apellidos', 'correo', 'telefono', 'mascota', 'especie', 'fecha', 'hora', 'items'],
+        description: 'El precio y el total los calcula el servidor con el catálogo. La mascota debe ser del usuario del token.',
+        required: ['nombre', 'apellidos', 'correo', 'telefono', 'mascotaId', 'motivo', 'fecha', 'hora', 'items'],
         properties: {
           nombre: { type: 'string' },
           apellidos: { type: 'string' },
           correo: { type: 'string' },
           telefono: { type: 'string', description: '9 dígitos, empieza con 9.' },
-          mascota: { type: 'string' },
-          especie: { type: 'string', enum: ['Perro', 'Gato', 'Conejo', 'Ave', 'Otro'] },
+          mascotaId: { type: 'integer', description: 'Una de las mascotas del dueño.' },
+          motivo: { type: 'string', maxLength: 200 },
           fecha: { type: 'string', format: 'date', description: 'Desde mañana, de lunes a sábado.' },
           hora: { type: 'string', description: 'De 09:00 a 12:30 y de 15:00 a 18:30, cada 30 minutos.' },
           comentario: { type: 'string', maxLength: 500 },
@@ -286,12 +303,160 @@ module.exports = {
           apellidos: 'Pérez Soto',
           correo: 'ana@gmail.com',
           telefono: '912345678',
-          mascota: 'Toby',
-          especie: 'Perro',
-          fecha: '2026-12-01',
+          mascotaId: 1,
+          motivo: 'Vacuna anual',
+          fecha: '2026-12-21',
           hora: '10:00',
           comentario: 'Viene por su vacuna anual.',
           items: [{ servicioId: 4, cantidad: 1 }],
+        },
+      },
+      Categoria: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          nombre: { type: 'string' },
+          descripcion: { type: 'string' },
+          totalServicios: { type: 'integer' },
+        },
+        example: { id: 2, nombre: 'Vacunación', descripcion: 'Vacunas obligatorias y refuerzos anuales.', totalServicios: 6 },
+      },
+      CategoriaEntrada: {
+        type: 'object',
+        required: ['nombre'],
+        properties: { nombre: { type: 'string', maxLength: 50 }, descripcion: { type: 'string', maxLength: 200 } },
+        example: { nombre: 'Peluquería', descripcion: 'Baño, corte y peinado.' },
+      },
+      Mascota: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          usuarioId: { type: 'integer', description: 'Dueño de la mascota.' },
+          dueno: { type: 'string' },
+          nombre: { type: 'string' },
+          especie: { type: 'string', enum: ['Perro', 'Gato', 'Conejo', 'Ave', 'Otro'] },
+          raza: { type: 'string' },
+          sexo: { type: 'string', enum: ['Macho', 'Hembra'] },
+          fechaNacimiento: { type: 'string', format: 'date', nullable: true },
+          peso: { type: 'number', nullable: true, description: 'Kg.' },
+          observaciones: { type: 'string' },
+          creadoEn: { type: 'string', format: 'date-time' },
+        },
+        example: {
+          id: 1, usuarioId: 2, dueno: 'Ana Pérez Soto', nombre: 'Luna', especie: 'Perro', raza: 'Mestiza',
+          sexo: 'Hembra', fechaNacimiento: '2021-03-10', peso: 12.5, observaciones: '', creadoEn: '2026-12-11T12:00:00.000Z',
+        },
+      },
+      MascotaEntrada: {
+        type: 'object',
+        description: 'Al crear son obligatorios nombre, especie y sexo. El personal debe indicar usuarioId (el dueño); el dueño registra a su nombre. Al modificar se envían solo los campos que cambian.',
+        properties: {
+          usuarioId: { type: 'integer', description: 'Solo el personal.' },
+          nombre: { type: 'string', maxLength: 50 },
+          especie: { type: 'string', enum: ['Perro', 'Gato', 'Conejo', 'Ave', 'Otro'] },
+          raza: { type: 'string', maxLength: 50 },
+          sexo: { type: 'string', enum: ['Macho', 'Hembra'] },
+          fechaNacimiento: { type: 'string', format: 'date' },
+          peso: { type: 'number', minimum: 0.01 },
+          observaciones: { type: 'string', maxLength: 300 },
+        },
+        example: { nombre: 'Luna', especie: 'Perro', sexo: 'Hembra', raza: 'Mestiza', peso: 12.5, fechaNacimiento: '2021-03-10' },
+      },
+      Atencion: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          citaId: { type: 'integer', nullable: true },
+          fecha: { type: 'string', format: 'date' },
+          motivo: { type: 'string' },
+          diagnostico: { type: 'string' },
+          tratamiento: { type: 'string' },
+          medicamentos: { type: 'string' },
+          peso: { type: 'number', nullable: true },
+          proximoControl: { type: 'string', format: 'date', nullable: true },
+          registradoPor: { type: 'string' },
+        },
+      },
+      Vacuna: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          mascotaId: { type: 'integer' },
+          atencionId: { type: 'integer', nullable: true },
+          nombre: { type: 'string' },
+          fechaAplicacion: { type: 'string', format: 'date' },
+          fechaVencimiento: { type: 'string', format: 'date' },
+          diasParaVencer: { type: 'integer', description: 'Negativo si ya venció.' },
+          mascota: { type: 'string', description: 'Solo en los avisos.' },
+          dueno: { type: 'string', description: 'Solo en los avisos.' },
+        },
+      },
+      AtencionEntrada: {
+        type: 'object',
+        description: 'Si viene citaId, la cita debe ser de esta mascota y estar Confirmada; queda Atendida. Las vacunas se registran con la fecha de la atención.',
+        required: ['motivo', 'diagnostico'],
+        properties: {
+          citaId: { type: 'integer' },
+          fecha: { type: 'string', format: 'date', description: 'Por defecto hoy; no puede ser futura.' },
+          motivo: { type: 'string', maxLength: 200 },
+          diagnostico: { type: 'string', maxLength: 500 },
+          tratamiento: { type: 'string', maxLength: 500 },
+          medicamentos: { type: 'string', maxLength: 300 },
+          peso: { type: 'number' },
+          proximoControl: { type: 'string', format: 'date', description: 'Posterior a la atención.' },
+          vacunas: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['nombre', 'fechaVencimiento'],
+              properties: { nombre: { type: 'string' }, fechaVencimiento: { type: 'string', format: 'date' } },
+            },
+          },
+        },
+        example: {
+          citaId: 1, motivo: 'Control anual', diagnostico: 'Buen estado general', tratamiento: 'Dieta balanceada',
+          medicamentos: 'Drontal Plus 1 comp.', peso: 13.1, proximoControl: '2027-06-10',
+          vacunas: [{ nombre: 'Nobivac Rabies', fechaVencimiento: '2027-12-10' }],
+        },
+      },
+      Historial: {
+        type: 'object',
+        properties: {
+          mascota: { $ref: '#/components/schemas/Mascota' },
+          atenciones: { type: 'array', items: { $ref: '#/components/schemas/Atencion' } },
+          vacunas: { type: 'array', items: { $ref: '#/components/schemas/Vacuna' } },
+        },
+      },
+      ReporteAtenciones: {
+        type: 'object',
+        properties: {
+          desde: { type: 'string', format: 'date' },
+          hasta: { type: 'string', format: 'date' },
+          totalAtenciones: { type: 'integer' },
+          atencionesPorDia: { type: 'array', items: { type: 'object', properties: { fecha: { type: 'string' }, total: { type: 'integer' } } } },
+          citasPorEstado: { type: 'array', items: { type: 'object', properties: { estado: { type: 'string' }, total: { type: 'integer' } } } },
+          pacientesNuevos: { type: 'object', properties: { total: { type: 'integer' }, mascotas: { type: 'array', items: { type: 'object' } } } },
+          serviciosMasSolicitados: { type: 'array', items: { type: 'object', properties: { servicioId: { type: 'integer' }, nombre: { type: 'string' }, cantidad: { type: 'integer' } } } },
+        },
+      },
+      Criticos: {
+        type: 'object',
+        properties: {
+          servicios: { type: 'array', items: { $ref: '#/components/schemas/Servicio' }, description: 'Cupos en o bajo su mínimo crítico.' },
+          agenda: {
+            type: 'array',
+            description: 'Próximos 7 días de atención.',
+            items: {
+              type: 'object',
+              properties: {
+                fecha: { type: 'string', format: 'date' },
+                horariosLibres: { type: 'integer' },
+                horariosTotales: { type: 'integer' },
+                critico: { type: 'boolean' },
+              },
+            },
+          },
+          umbralHorariosLibres: { type: 'integer' },
         },
       },
       Error: {
@@ -413,6 +578,7 @@ module.exports = {
       get: {
         tags: ['Catálogo'],
         summary: 'Listar el catálogo de servicios (público)',
+        parameters: [consulta('categoriaId', 'Filtra los servicios de una categoría.')],
         responses: {
           200: {
             description: 'Lista de servicios',
@@ -474,7 +640,13 @@ module.exports = {
       get: {
         tags: ['Citas'],
         summary: 'Listar citas (el dueño ve solo las suyas; el personal ve todas)',
+        description: 'El personal puede filtrar por usuario (historial de un usuario), por fecha (agenda del día) y por estado. Al dueño se le aplica siempre su propio usuario.',
         security: conToken,
+        parameters: [
+          consulta('usuarioId', 'Historial de un usuario (solo personal).'),
+          consulta('fecha', 'Agenda de un día.', { type: 'string', format: 'date' }),
+          consulta('estado', 'Estado de la cita.', { type: 'string', enum: ['Pendiente', 'Confirmada', 'Reprogramada', 'Cancelada', 'Atendida'] }),
+        ],
         responses: {
           200: {
             description: 'Lista de citas',
@@ -493,7 +665,26 @@ module.exports = {
           201: citaOk('Cita creada'),
           400: error('Datos inválidos', { fecha: 'La cita debe ser desde mañana en adelante.' }),
           401: error('Token ausente, inválido o vencido', null, 'Token inválido o vencido'),
+          403: error('La mascota es de otro dueño', null, 'Solo puedes pedir citas para tus mascotas'),
           409: error('No quedan cupos suficientes para un servicio', null, 'No quedan cupos suficientes para "Consulta general".'),
+        },
+      },
+    },
+    '/citas/disponibilidad': {
+      get: {
+        tags: ['Citas'],
+        summary: 'Horarios de un día y si están disponibles (usuario con sesión)',
+        description: 'Un horario no está disponible si ya tiene una cita confirmada.',
+        security: conToken,
+        parameters: [{ name: 'fecha', in: 'query', required: true, schema: { type: 'string', format: 'date' } }],
+        responses: {
+          200: {
+            description: 'Horarios del día',
+            content: { 'application/json': { schema: { type: 'array', items: { type: 'object', properties: { hora: { type: 'string' }, disponible: { type: 'boolean' } } } },
+              example: [{ hora: '09:00', disponible: true }, { hora: '09:30', disponible: false }] } },
+          },
+          400: error('La fecha debe tener formato AAAA-MM-DD'),
+          401: sinToken,
         },
       },
     },
@@ -521,6 +712,7 @@ module.exports = {
           401: error('Token ausente, inválido o vencido', null, 'Token inválido o vencido'),
           403: error('Rol insuficiente', null, 'No tienes permiso para esta acción'),
           404: error('Cita no encontrada'),
+          409: error('La cita ya fue atendida', null, 'No se puede eliminar una cita atendida'),
         },
       },
     },
@@ -593,6 +785,191 @@ module.exports = {
           404: error('Cita no encontrada'),
           409: error('La cita no tiene propuesta o el horario ya está ocupado', null, 'La cita no tiene un horario propuesto'),
         },
+      },
+    },
+    '/categorias': {
+      get: {
+        tags: ['Categorías'],
+        summary: 'Listar categorías (público)',
+        responses: { 200: lista('Categorías con su cantidad de servicios', 'Categoria') },
+      },
+      post: {
+        tags: ['Categorías'],
+        summary: 'Crear una categoría (solo Administrador)',
+        security: conToken,
+        requestBody: cuerpo('CategoriaEntrada'),
+        responses: {
+          201: ok('Categoría creada', 'Categoria'),
+          400: error('Datos inválidos', { nombre: 'El nombre es obligatorio (máximo 50 caracteres).' }),
+          401: sinToken,
+          403: sinPermiso,
+          409: error('Ya existe una categoría con ese nombre'),
+        },
+      },
+    },
+    '/categorias/{id}': {
+      get: {
+        tags: ['Categorías'],
+        summary: 'Ver una categoría (público)',
+        parameters: [parametroId],
+        responses: { 200: ok('Categoría', 'Categoria'), 404: error('Categoría no encontrada') },
+      },
+      put: {
+        tags: ['Categorías'],
+        summary: 'Modificar una categoría (solo Administrador)',
+        security: conToken,
+        parameters: [parametroId],
+        requestBody: cuerpo('CategoriaEntrada'),
+        responses: {
+          200: ok('Categoría modificada', 'Categoria'),
+          400: error('Datos inválidos', { nombre: 'El nombre es obligatorio (máximo 50 caracteres).' }),
+          401: sinToken,
+          403: sinPermiso,
+          404: error('Categoría no encontrada'),
+          409: error('Ya existe una categoría con ese nombre'),
+        },
+      },
+      delete: {
+        tags: ['Categorías'],
+        summary: 'Eliminar una categoría sin servicios (solo Administrador)',
+        security: conToken,
+        parameters: [parametroId],
+        responses: {
+          204: { description: 'Categoría eliminada' },
+          401: sinToken,
+          403: sinPermiso,
+          404: error('Categoría no encontrada'),
+          409: error('La categoría tiene servicios', null, 'No se puede eliminar: la categoría tiene servicios. Muévelos a otra categoría primero.'),
+        },
+      },
+    },
+    '/mascotas': {
+      get: {
+        tags: ['Mascotas'],
+        summary: 'Listar mascotas (el dueño ve las suyas; el personal ve todas)',
+        security: conToken,
+        parameters: [consulta('usuarioId', 'Mascotas de un dueño (solo personal).')],
+        responses: { 200: lista('Mascotas', 'Mascota'), 401: sinToken },
+      },
+      post: {
+        tags: ['Mascotas'],
+        summary: 'Registrar una mascota (ficha del paciente)',
+        description: 'El dueño la registra a su nombre. El personal indica el dueño con usuarioId.',
+        security: conToken,
+        requestBody: cuerpo('MascotaEntrada'),
+        responses: {
+          201: ok('Mascota registrada', 'Mascota'),
+          400: error('Datos inválidos', { especie: 'Selecciona la especie.' }),
+          401: sinToken,
+        },
+      },
+    },
+    '/mascotas/{id}': {
+      get: {
+        tags: ['Mascotas'],
+        summary: 'Ver una mascota (su dueño o el personal)',
+        security: conToken,
+        parameters: [parametroId],
+        responses: {
+          200: ok('Mascota', 'Mascota'),
+          401: sinToken,
+          403: error('La mascota es de otro dueño', null, 'No tienes permiso para ver esta mascota'),
+          404: error('Mascota no encontrada'),
+        },
+      },
+      put: {
+        tags: ['Mascotas'],
+        summary: 'Editar una mascota (su dueño o el personal)',
+        security: conToken,
+        parameters: [parametroId],
+        requestBody: cuerpo('MascotaEntrada'),
+        responses: {
+          200: ok('Mascota modificada', 'Mascota'),
+          400: error('Datos inválidos', { peso: 'El peso debe ser un número mayor a 0 (en kg).' }),
+          401: sinToken,
+          403: error('La mascota es de otro dueño', null, 'No tienes permiso para ver esta mascota'),
+          404: error('Mascota no encontrada'),
+        },
+      },
+      delete: {
+        tags: ['Mascotas'],
+        summary: 'Eliminar una mascota sin historial (su dueño o el personal)',
+        security: conToken,
+        parameters: [parametroId],
+        responses: {
+          204: { description: 'Mascota eliminada' },
+          401: sinToken,
+          403: error('La mascota es de otro dueño', null, 'No tienes permiso para ver esta mascota'),
+          404: error('Mascota no encontrada'),
+          409: error('La mascota tiene historial', null, 'No se puede eliminar: la mascota tiene citas o historial clínico.'),
+        },
+      },
+    },
+    '/mascotas/{id}/historial': {
+      get: {
+        tags: ['Fichas clínicas'],
+        summary: 'Historial clínico y de vacunación (su dueño o el personal)',
+        security: conToken,
+        parameters: [parametroId],
+        responses: {
+          200: ok('Ficha con atenciones y vacunas', 'Historial'),
+          401: sinToken,
+          403: error('La mascota es de otro dueño', null, 'No tienes permiso para ver esta mascota'),
+          404: error('Mascota no encontrada'),
+        },
+      },
+    },
+    '/mascotas/{id}/atenciones': {
+      post: {
+        tags: ['Fichas clínicas'],
+        summary: 'Registrar una atención con diagnóstico, tratamiento, medicamentos, vacunas y próximo control (personal)',
+        security: conToken,
+        parameters: [parametroId],
+        requestBody: cuerpo('AtencionEntrada'),
+        responses: {
+          201: ok('Atención registrada; devuelve el historial actualizado', 'Historial'),
+          400: error('Datos inválidos', { diagnostico: 'El diagnóstico es obligatorio (máximo 500 caracteres).' }),
+          401: sinToken,
+          403: sinPermiso,
+          404: error('Mascota no encontrada'),
+          409: error('La cita no está confirmada o ya tiene atención', null, 'Solo se registra la atención de una cita confirmada'),
+        },
+      },
+    },
+    '/vacunas/avisos': {
+      get: {
+        tags: ['Fichas clínicas'],
+        summary: 'Vacunas por vencer (el dueño ve las de sus mascotas; el personal, todas)',
+        description: 'Última vacuna de cada tipo por mascota que vence dentro de "dias" días o que ya venció.',
+        security: conToken,
+        parameters: [consulta('dias', 'Días de anticipación (por defecto 30).', { type: 'integer', minimum: 0, maximum: 365 })],
+        responses: { 200: lista('Avisos', 'Vacuna'), 400: error('dias debe ser un entero entre 0 y 365'), 401: sinToken },
+      },
+    },
+    '/reportes/atenciones': {
+      get: {
+        tags: ['Reportes'],
+        summary: 'Reporte de atenciones por período y pacientes nuevos (personal)',
+        description: 'Sin fechas usa desde el día 1 del mes actual hasta hoy.',
+        security: conToken,
+        parameters: [
+          consulta('desde', 'Inicio del período.', { type: 'string', format: 'date' }),
+          consulta('hasta', 'Fin del período.', { type: 'string', format: 'date' }),
+        ],
+        responses: {
+          200: ok('Reporte', 'ReporteAtenciones'),
+          400: error('La fecha "desde" no puede ser posterior a "hasta"'),
+          401: sinToken,
+          403: sinPermiso,
+        },
+      },
+    },
+    '/reportes/criticos': {
+      get: {
+        tags: ['Reportes'],
+        summary: 'Ítems críticos de disponibilidad: servicios con pocos cupos y días con la agenda casi llena (personal)',
+        security: conToken,
+        responses: { 200: ok('Ítems críticos', 'Criticos'), 401: sinToken, 403: sinPermiso },
       },
     },
   },
