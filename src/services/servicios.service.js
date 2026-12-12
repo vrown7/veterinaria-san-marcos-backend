@@ -1,5 +1,6 @@
 // Servicio del catálogo: reglas para crear, modificar y eliminar servicios veterinarios.
 const serviciosRepository = require('../repositories/servicios.repository');
+const categoriasRepository = require('../repositories/categorias.repository');
 const ErrorApi = require('../utils/ErrorApi');
 const { validarServicio } = require('../utils/validaciones');
 
@@ -9,7 +10,7 @@ function limpiar(datos) {
   const numero = (valor) => (valor === undefined ? undefined : Number(valor));
   return {
     codigo: datos.codigo === undefined ? undefined : String(datos.codigo).trim().toUpperCase(),
-    categoria: texto(datos.categoria),
+    categoriaId: numero(datos.categoriaId),
     nombre: texto(datos.nombre),
     especie: texto(datos.especie),
     duracion: texto(datos.duracion),
@@ -23,8 +24,16 @@ function limpiar(datos) {
   };
 }
 
-function listar() {
-  return serviciosRepository.listar();
+// Con categoriaId devuelve solo los servicios de esa categoría (filtro del catálogo).
+function listar(categoriaId) {
+  return serviciosRepository.listar(categoriaId);
+}
+
+// La categoría indicada debe existir.
+async function asegurarCategoria(categoriaId) {
+  if (categoriaId !== undefined && !(await categoriasRepository.buscarPorId(categoriaId))) {
+    throw new ErrorApi(400, 'Datos inválidos', { categoriaId: 'La categoría no existe.' });
+  }
 }
 
 async function obtener(id) {
@@ -38,6 +47,7 @@ async function crear(datos) {
   if (Object.keys(errores).length > 0) throw new ErrorApi(400, 'Datos inválidos', errores);
 
   const servicio = limpiar(datos);
+  await asegurarCategoria(servicio.categoriaId);
   if (await serviciosRepository.buscarPorCodigo(servicio.codigo)) {
     throw new ErrorApi(409, 'Ya existe un servicio con ese código');
   }
@@ -57,6 +67,7 @@ async function modificar(id, datos) {
 
   const existente = await obtener(id);
   const cambios = limpiar(datos);
+  await asegurarCategoria(cambios.categoriaId);
   if (cambios.codigo && cambios.codigo !== existente.codigo && (await serviciosRepository.buscarPorCodigo(cambios.codigo))) {
     throw new ErrorApi(409, 'Ya existe un servicio con ese código');
   }

@@ -7,8 +7,13 @@ function leerId(req) {
   return id;
 }
 
+// GET /servicios?categoriaId=2 filtra por categoría.
 async function listar(req, res) {
-  res.status(200).json(await serviciosService.listar());
+  const categoriaId = req.query.categoriaId === undefined ? undefined : Number(req.query.categoriaId);
+  if (categoriaId !== undefined && !(Number.isInteger(categoriaId) && categoriaId > 0)) {
+    throw new ErrorApi(400, 'categoriaId debe ser un número entero positivo');
+  }
+  res.status(200).json(await serviciosService.listar(categoriaId));
 }
 
 async function obtener(req, res) {
